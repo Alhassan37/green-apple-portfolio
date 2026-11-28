@@ -75,8 +75,8 @@ window.SITE = {
  },
  "contact": {
   "eyebrow": "تواصل معانا",
-  "title1": "يلا نزرع",
-  "title2": "صح.",
+  "title1": "إختار الأفضل",
+  "title2": "لمحصولــــك",
   "whatsappLabel": "كلمنا واتساب",
   "whatsapp": "201023653671",
   "phones": [
