@@ -77,36 +77,5 @@ window.EVENTS = [
    "assets/field/events/sahara/12.webp"
   ],
   "video": "hassan-interview"
- },
- {
-  "id": "luxor-2025",
-  "title": "مؤتمر الأقصر",
-  "start": "2025-02-14",
-  "end": "2025-02-14",
-  "dateLabel": "14 فبراير 2025",
-  "place": "الأقصر — مصر",
-  "cover": "assets/field/events/luxor/01.webp",
-  "summary": "مؤتمر ورحلة مع عملاء وشركاء جرين ابل في الأقصر: بالون مع شروق الشمس فوق البر الغربي، مركب في النيل، ولقاء في آخر اليوم.",
-  "body": [
-   "اليوم بدأ قبل الشروق برحلة بالون فوق البر الغربي للأقصر، والأرض الزراعية والنيل باينين من فوق مع أول ضوء.",
-   "بعدها جولة بالمركب في النيل، وقعدة في جنينة الفندق للقاء العملاء والشركاء والكلام عن الموسم والبرامج.",
-   "المؤتمر كان فرصة نقرب أكتر من عملائنا في الصعيد ونسمع منهم مباشرة."
-  ],
-  "highlights": [
-   "رحلة بالون مع الشروق",
-   "مركب في النيل",
-   "لقاء العملاء والشركاء"
-  ],
-  "gallery": [
-   "assets/field/events/luxor/01.webp",
-   "assets/field/events/luxor/02.webp",
-   "assets/field/events/luxor/03.webp",
-   "assets/field/events/luxor/04.webp",
-   "assets/field/events/luxor/05.webp",
-   "assets/field/events/luxor/06.webp",
-   "assets/field/events/luxor/07.webp",
-   "assets/field/events/luxor/08.webp",
-   "assets/field/events/luxor/09.webp"
-  ]
  }
 ];
