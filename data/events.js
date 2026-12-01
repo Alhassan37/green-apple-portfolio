@@ -65,16 +65,11 @@ window.EVENTS = [
   "gallery": [
    "assets/field/events/sahara/01.webp",
    "assets/field/events/sahara/02.webp",
-   "assets/field/events/sahara/03.webp",
    "assets/field/events/sahara/04.webp",
    "assets/field/events/sahara/05.webp",
-   "assets/field/events/sahara/06.webp",
-   "assets/field/events/sahara/07.webp",
    "assets/field/events/sahara/08.webp",
-   "assets/field/events/sahara/09.webp",
    "assets/field/events/sahara/10.webp",
-   "assets/field/events/sahara/11.webp",
-   "assets/field/events/sahara/12.webp"
+   "assets/field/events/sahara/11.webp"
   ],
   "video": "hassan-interview"
  }
