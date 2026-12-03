@@ -262,6 +262,27 @@ async function viewCatalog() {
 }
 
 /* ---------- presentation ---------- */
+const isB = k => k === 'before' || k === 'control', isA = k => k === 'after' || k === 'treated';
+// Group photos into ordered before/after (or control/treated) pairs; the rest are extras.
+function pairPhotos(photos) {
+  const gal = photos.filter(p => p.kind !== 'product');
+  const pairs = [], used = new Set();
+  const byPair = new Map();
+  gal.filter(p => p.pair != null).forEach(p => { if (!byPair.has(p.pair)) byPair.set(p.pair, []); byPair.get(p.pair).push(p); });
+  [...byPair.keys()].sort((a, b) => a - b).forEach(k => {
+    const g = byPair.get(k), b = g.find(p => isB(p.kind)), a = g.find(p => isA(p.kind));
+    if (b && a) { pairs.push({ b, a, cap: a.caption || b.caption || '' }); used.add(b.id ?? b.path); used.add(a.id ?? a.path); }
+  });
+  if (!pairs.length) {
+    for (const [bk, ak] of [['before', 'after'], ['control', 'treated']]) {
+      const bs = gal.filter(p => p.kind === bk && p.pair == null), as = gal.filter(p => p.kind === ak && p.pair == null);
+      for (let i = 0; i < Math.min(bs.length, as.length); i++) { pairs.push({ b: bs[i], a: as[i], cap: as[i].caption && !/^بعد/.test(as[i].caption) ? as[i].caption : '' }); used.add(bs[i].id ?? bs[i].path); used.add(as[i].id ?? as[i].path); }
+    }
+  }
+  return { pairs, extras: gal.filter(p => !used.has(p.id ?? p.path)) };
+}
+const tagOf = k => `<span class="tag ${isB(k) ? 'tb' : isA(k) ? 'ta' : ''}">${esc(KIND_LABEL[k] || '')}</span>`;
+
 async function viewTrial(id) {
   const cat = await loadCatalog();
   const [{ data: t, error }, ph, ev] = await Promise.all([
@@ -273,67 +294,101 @@ async function viewTrial(id) {
   if (!t) { app.innerHTML = `<div class="card">التجربة دي مش موجودة أو مش متاحة ليك.</div>`; return; }
   const photos = ph.data || [], evals = ev.data || [];
   await signPaths([t.cover_path, ...photos.map(p => p.path)]);
-  const crop = byId(cat.crops, t.crop_id), prod = byId(cat.products, t.product_id), reg = byId(cat.regions, t.region_id), st = byId(cat.stages, t.stage_id);
+  const crop = byId(cat.crops, t.crop_id), prod = byId(cat.products, t.product_id), prod2 = byId(cat.products, t.product2_id), reg = byId(cat.regions, t.region_id), st = byId(cat.stages, t.stage_id);
+  const prods = [prod, prod2].filter(Boolean), pname = prods.map(p => p.name).join(' + ') || 'المركب';
   const stName = sid => byId(cat.stages, sid)?.name, regName = rid => byId(cat.regions, rid)?.name;
-  const cover = t.cover_path || photos.find(p => p.kind === 'treated' || p.kind === 'after')?.path || prod?.image_path || crop?.image_path;
-  const coverUrl = srcOf(cover);
+  const { pairs, extras } = pairPhotos(photos);
   const slides = [];
+  const chips = `<div class="chips">${crop ? `<span class="chip">🌾 ${esc(crop.name)}</span>` : ''}${st ? `<span class="chip">🌿 ${esc(st.name)}</span>` : ''}${reg ? `<span class="chip">📍 ${esc(reg.name)}</span>` : ''}${t.season ? `<span class="chip">📅 ${esc(t.season)}</span>` : ''}</div>`;
 
-  slides.push(`<section class="slide cover-slide" ${coverUrl ? `style="background-image:url('${coverUrl}')"` : 'style="background:linear-gradient(135deg,#123a22,#1f7a3f)"'}>
-    <div class="kicker">تجربة حقلية · ${esc(t.season || '')}</div>
-    <h1>${esc(t.title)}</h1>
-    <div class="chips">${crop ? `<span class="chip">🌾 ${esc(crop.name)}</span>` : ''}${prod ? `<span class="chip">🧪 ${esc(prod.name)}</span>` : ''}${st ? `<span class="chip">🌿 ${esc(st.name)}</span>` : ''}${reg ? `<span class="chip">📍 ${esc(reg.name)}</span>` : ''}</div>
-    ${t.highlight ? `<div class="big-hl"><small>أبرز نتيجة</small>${esc(t.highlight)}</div>` : ''}
+  // 1. product first: image + effect
+  if (prods.length) {
+    slides.push(`<section class="slide prod-slide">
+      <div class="prod-grid">
+        <div class="prod-info">
+          <div class="kicker">تجربة حقلية · المركب المستخدم</div>
+          <h1>${prods.map(p => esc(p.name)).join(' <span class="plus">+</span> ')}</h1>
+          ${prods.map(p => p.name_en).filter(Boolean).length ? `<div class="en">${prods.map(p => esc(p.name_en || '')).join(' + ')}</div>` : ''}
+          <div class="eff-h">تأثير المركب ودوره</div>
+          <ul class="effects">${prods.flatMap(p => (p.effects?.length ? p.effects : [p.description]).filter(Boolean).slice(0, prods.length > 1 ? 3 : 4)).map(e => `<li>${esc(e)}</li>`).join('')}</ul>
+          ${prods.map(p => p.composition ? `<div class="comp"><b>${prods.length > 1 ? esc(p.name) + ': ' : 'التركيب: '}</b>${esc(p.composition)}</div>` : '').join('')}
+        </div>
+        <div class="prod-pics n${prods.length}">${prods.map(p => `<div class="prod-pic" data-path="${esc(p.image_path || '')}" data-cap="${esc(p.name)}">${pimg(p.image_path, 'contain', '🧪')}</div>`).join('')}</div>
+      </div>
+      <div class="prod-foot"><h2>${esc(t.title)}</h2>${chips}${t.highlight ? `<div class="big-hl"><small>أبرز نتيجة</small>${esc(t.highlight)}</div>` : ''}</div>
+    </section>`);
+  } else {
+    const cover = t.cover_path || pairs[0]?.a.path || photos[0]?.path, coverUrl = srcOf(cover);
+    slides.push(`<section class="slide cover-slide" ${coverUrl ? `style="background-image:url('${coverUrl}')"` : 'style="background:linear-gradient(135deg,#123a22,#1f7a3f)"'}>
+      <div class="kicker">تجربة حقلية · ${esc(t.season || '')}</div><h1>${esc(t.title)}</h1>${chips}
+      ${t.highlight ? `<div class="big-hl"><small>أبرز نتيجة</small>${esc(t.highlight)}</div>` : ''}</section>`);
+  }
+
+  // 2. the trial: objective, details, conditions
+  const conds = Array.isArray(t.conditions) ? t.conditions : [];
+  const details = [['المحصول', crop?.name], ['المزرعة', t.farmer], ['المكان', t.location], ['المساحة', t.area], ['الفترة', t.start_date ? fmtDate(t.start_date) + (t.end_date ? ' ← ' + fmtDate(t.end_date) : '') : null]].filter(x => x[1]);
+  if (t.objective || details.length || conds.length || t.treatment) slides.push(`<section class="slide"><div class="kicker">فكرة التجربة وظروفها</div><h2>${esc(t.objective || t.title)}</h2>
+    ${details.length ? `<dl class="kv" style="margin-bottom:18px">${details.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+    ${conds.length ? `<div class="cond-grid">${conds.map(([k, v]) => `<div class="cond"><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
+    ${t.control_desc || t.treatment ? `<div class="vs"><div class="panel ctrl"><h4>قبل / الكنترول</h4><p style="margin:0">${nl(t.control_desc || '—')}</p></div><div class="panel treat"><h4>المعاملة بـ ${esc(pname)}</h4><p style="margin:0">${nl(t.treatment || '—')}</p></div></div>` : ''}
   </section>`);
 
-  if (crop || prod) slides.push(`<section class="slide"><div class="kicker">المحصول والمركب</div><h2>إيه اللي اتجرب، وعلى إيه؟</h2><div class="duo">
-    ${crop ? `<div class="panel">${pimg(crop.image_path, '', '🌾')}<h3>${esc(crop.name)}</h3><p>${esc(crop.description || '')}</p>${st ? `<p><b>مرحلة التجربة:</b> ${esc(st.name)}</p>` : ''}</div>` : ''}
-    ${prod ? `<div class="panel">${pimg(prod.image_path, '', '🧪')}<h3>${esc(prod.name)}</h3><p>${esc(prod.description || '')}</p><dl class="kv">${prod.category ? `<dt>النوع</dt><dd>${esc(prod.category)}</dd>` : ''}${prod.composition ? `<dt>التركيب</dt><dd>${esc(prod.composition)}</dd>` : ''}${prod.dose ? `<dt>المعدل</dt><dd>${esc(prod.dose)}</dd>` : ''}</dl></div>` : ''}
-  </div></section>`);
+  // 3. the differences, in order, one per slide
+  pairs.forEach((p, i) => slides.push(`<section class="slide pair-slide"><div class="row spread"><div class="kicker">الفرق ${i + 1} من ${pairs.length}</div><button class="btn sm cmp-toggle" type="button">⇆ قارن بالسحب</button></div>
+    <h2>${esc(p.cap || (isB(p.b.kind) && p.b.kind === 'control' ? 'الكنترول مقابل المعاملة' : 'قبل وبعد المعاملة'))}</h2>
+    <div class="pair">
+      <figure data-path="${esc(p.b.path)}" data-cap="${esc(p.b.caption || '')}">${pimg(p.b.path, 'fit')}<figcaption>${tagOf(p.b.kind)}${p.b.kind === 'control' ? 'بدون المركب' : 'قبل المعاملة'}</figcaption></figure>
+      <div class="arrow" aria-hidden="true">←</div>
+      <figure data-path="${esc(p.a.path)}" data-cap="${esc(p.a.caption || '')}">${pimg(p.a.path, 'fit')}<figcaption>${tagOf(p.a.kind)}${p.a.kind === 'treated' ? 'معاملة بـ ' + esc(pname) : 'بعد المعاملة بـ ' + esc(pname)}</figcaption></figure>
+    </div>
+    <div class="compare hidden">${pimg(p.b.path, 'fit')}${pimg(p.a.path, 'fit after')}<span class="lbl r">${esc(KIND_LABEL[p.b.kind])}</span><span class="lbl l">${esc(KIND_LABEL[p.a.kind])}</span><div class="handle"></div></div>
+  </section>`));
 
-  slides.push(`<section class="slide"><div class="kicker">فكرة التجربة</div><h2>${esc(t.objective || 'الهدف من التجربة')}</h2>
-    <dl class="kv" style="margin-bottom:8px">${t.location ? `<dt>المكان</dt><dd>${esc(t.location)}</dd>` : ''}${t.farmer ? `<dt>المزرعة</dt><dd>${esc(t.farmer)}</dd>` : ''}${t.area ? `<dt>المساحة</dt><dd>${esc(t.area)}</dd>` : ''}${t.start_date ? `<dt>الفترة</dt><dd>${fmtDate(t.start_date)}${t.end_date ? ' ← ' + fmtDate(t.end_date) : ''}</dd>` : ''}</dl>
-    ${t.control_desc || t.treatment ? `<div class="vs"><div class="panel ctrl"><h4>الكنترول (بدون المركب)</h4><p style="margin:0">${nl(t.control_desc || '—')}</p></div><div class="panel treat"><h4>المعاملة (${esc(prod?.name || 'المركب')})</h4><p style="margin:0">${nl(t.treatment || '—')}</p></div></div>` : ''}
-  </section>`);
-
-  if (t.points?.length) slides.push(`<section class="slide"><div class="kicker">أهم النقاط</div><h2>إيه اللي لاحظناه في الحقل</h2><ul class="points">${t.points.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>`);
-  if (t.video_url) slides.push(`<section class="slide"><div class="kicker">من الحقل بالفيديو</div><h2>شهادة من الأرض</h2><div class="video-wrap"><video src="${esc(t.video_url)}" controls preload="metadata" playsinline controlslist="nodownload noplaybackrate" disablepictureinpicture></video></div></section>`);
+  // 4. numbers
   const ms = [...t.sc_trial_metrics].sort((a, b) => a.sort - b.sort || a.id - b.id);
   if (ms.length) {
-    const groups = new Map();
-    ms.forEach(m => { const k = m.stage_id ?? t.stage_id ?? 0; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m); });
     const metricCard = m => {
       const c = Number(m.control_value), v = Number(m.treated_value), max = Math.max(c || 0, v || 0) || 1;
       const d = pct(v, c), good = d == null ? null : (m.higher_is_better ? d >= 0 : d <= 0);
       return `<div class="metric"><div class="mh"><b>${esc(m.metric)}${m.unit ? ` <span style="opacity:.6;font-weight:400">(${esc(m.unit)})</span>` : ''}</b>
-        ${d == null ? '' : `<span class="delta ${good ? 'good' : 'bad'}" title="${good ? 'أفضل من الكنترول' : 'أقل من الكنترول'}">${d >= 0 ? '▲' : '▼'} ${d >= 0 ? '+' : ''}${num1(d)}%</span>`}</div>
-        <div class="bar-row"><span>كنترول</span><div class="bar-track"><div class="bar c" data-w="${(c / max) * 100}"></div></div><span class="v">${num(m.control_value)}</span></div>
-        <div class="bar-row"><span>معاملة</span><div class="bar-track"><div class="bar t" data-w="${(v / max) * 100}"></div></div><span class="v">${num(m.treated_value)}</span></div>
+        ${d == null ? '' : `<span class="delta ${good ? 'good' : 'bad'}">${d >= 0 ? '▲' : '▼'} ${d >= 0 ? '+' : ''}${num1(d)}%</span>`}</div>
+        <div class="bar-row"><span>${esc(m.control_label || 'كنترول')}</span><div class="bar-track"><div class="bar c" data-w="${(c / max) * 100}"></div></div><span class="v">${num(m.control_value)}</span></div>
+        <div class="bar-row"><span>${esc(m.treated_label || 'معاملة')}</span><div class="bar-track"><div class="bar t" data-w="${(v / max) * 100}"></div></div><span class="v">${num(m.treated_value)}</span></div>
         ${m.note ? `<div class="note">${esc(m.note)}</div>` : ''}${!m.higher_is_better ? '<div class="note">القيمة الأقل أفضل</div>' : ''}</div>`;
     };
-    slides.push(`<section class="slide"><div class="kicker">النتائج</div><h2>الفرق بالأرقام مقارنة بالكنترول</h2>
-      <div class="legend"><span><i style="background:#7a92e0"></i>كنترول</span><span><i style="background:#00A650"></i>معاملة بـ ${esc(prod?.name || 'المركب')}</span></div>
-      ${[...groups].map(([k, arr]) => `${groups.size > 1 || k ? `<div class="stage-h">🌿 ${esc(stName(k) || 'بدون مرحلة')}</div>` : ''}<div class="metrics">${arr.map(metricCard).join('')}</div>`).join('')}
+    const kp = ms.filter(m => pct(m.treated_value, m.control_value) != null).slice(0, 4);
+    slides.push(`<section class="slide"><div class="kicker">النتائج بالأرقام</div><h2>الفرق بالأرقام</h2>
+      ${kp.length ? `<div class="kpis">${kp.map(m => { const d = pct(m.treated_value, m.control_value); return `<div class="kpi ${d >= 0 === (m.higher_is_better !== false) ? 'good' : 'bad'}"><b>${d >= 0 ? '+' : ''}${num1(d)}%</b><span>${esc(m.metric)}</span><small>${esc(m.treated_label || 'معاملة')} مقابل ${esc(m.control_label || 'الكنترول')}</small></div>`; }).join('')}</div>` : ''}
+      <div class="metrics">${ms.map(metricCard).join('')}</div></section>`);
+  }
+
+  // 5. results in words
+  if (t.results || t.points?.length) slides.push(`<section class="slide"><div class="kicker">النتيجة</div><h2>إيه اللي حصل في الحقل</h2>
+    ${t.results ? `<p class="lead">${nl(t.results)}</p>` : ''}${t.points?.length ? `<ul class="points">${t.points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</section>`);
+
+  // 6. more photos
+  if (extras.length) {
+    const regs = [...new Set(extras.map(p => p.region_id).filter(Boolean))];
+    const kinds = [...new Set(extras.map(p => p.kind))];
+    slides.push(`<section class="slide" id="phslide"><div class="kicker">صور إضافية من الحقل</div><h2>كل الصور</h2>
+      ${kinds.length > 1 ? `<div class="ph-filters" data-f="kind"><button class="on" data-v="">الكل</button>${kinds.map(k => `<button data-v="${k}">${esc(KIND_LABEL[k])}</button>`).join('')}</div>` : ''}
+      ${regs.length ? `<div class="ph-filters" data-f="region"><button class="on" data-v="">كل المناطق</button>${regs.map(r => `<button data-v="${r}">📍 ${esc(regName(r))}</button>`).join('')}</div>` : ''}
+      <div class="gallery">${extras.map(p => `<figure data-kind="${p.kind}" data-region="${p.region_id || ''}" data-path="${esc(p.path)}" data-cap="${esc(p.caption || '')}">${pimg(p.path)}<figcaption>${tagOf(p.kind)}${p.caption ? esc(p.caption) : ''}${p.region_id ? ' · ' + esc(regName(p.region_id)) : ''}${p.stage_id ? ' · ' + esc(stName(p.stage_id)) : ''}</figcaption></figure>`).join('')}</div>
     </section>`);
   }
 
-  const gal = photos.filter(p => p.kind !== 'product');
-  if (gal.length) {
-    const before = gal.find(p => p.kind === 'before' || p.kind === 'control'), after = gal.find(p => p.kind === 'after' || p.kind === 'treated');
-    const regs = [...new Set(gal.map(p => p.region_id).filter(Boolean))], sts = [...new Set(gal.map(p => p.stage_id).filter(Boolean))];
-    slides.push(`<section class="slide" id="phslide"><div class="kicker">من الحقل</div><h2>الصور حسب المنطقة والمرحلة</h2>
-      ${before && after ? `<div class="compare" id="cmp">${pimg(before.path)}${pimg(after.path, 'after')}<span class="lbl l">${KIND_LABEL[before.kind]}</span><span class="lbl r">${KIND_LABEL[after.kind]}</span><div class="handle"></div></div>` : ''}
-      <div class="ph-filters" data-f="region"><button class="on" data-v="">كل المناطق</button>${regs.map(r => `<button data-v="${r}">📍 ${esc(regName(r))}</button>`).join('')}</div>
-      ${sts.length > 1 ? `<div class="ph-filters" data-f="stage"><button class="on" data-v="">كل المراحل</button>${sts.map(s => `<button data-v="${s}">🌿 ${esc(stName(s))}</button>`).join('')}</div>` : ''}
-      <div class="gallery">${gal.map(p => `<figure data-region="${p.region_id || ''}" data-stage="${p.stage_id || ''}" data-path="${esc(p.path)}" data-cap="${esc(p.caption || '')}">${pimg(p.path)}<figcaption>${esc(KIND_LABEL[p.kind] || '')}${p.region_id ? ' · ' + esc(regName(p.region_id)) : ''}${p.stage_id ? ' · ' + esc(stName(p.stage_id)) : ''}${p.caption ? ' — ' + esc(p.caption) : ''}</figcaption></figure>`).join('')}</div>
-    </section>`);
-  }
+  // 7. video
+  if (t.video_url) slides.push(`<section class="slide"><div class="kicker">من الحقل بالفيديو</div><h2>شهادة من الأرض</h2><div class="video-wrap"><video src="${esc(t.video_url)}" controls preload="metadata" playsinline controlslist="nodownload noplaybackrate" disablepictureinpicture></video></div></section>`);
 
   if (evals.length) slides.push(`<section class="slide"><div class="kicker">التقييمات</div><h2>رأي فريق البحث والدعم الفني</h2><div class="evals">
     ${evals.map(e => `<div class="eval"><div class="row spread">${stars(e.rating)}<span class="meta">${esc(e.author_name || '')} · ${fmtDate(e.created_at)}</span></div>
       <div class="meta">${e.stage_id ? '🌿 ' + esc(stName(e.stage_id)) : ''} ${e.region_id ? ' 📍 ' + esc(regName(e.region_id)) : ''}</div><p>${nl(e.body)}</p></div>`).join('')}</div></section>`);
 
-  slides.push(`<section class="slide summary-slide"><div class="kicker">الخلاصة</div>${stars(t.rating)}<h2 style="margin-top:12px">${esc(t.highlight || t.title)}</h2><p>${nl(t.summary || '')}</p>
+  // 8. recommendations + summary
+  slides.push(`<section class="slide summary-slide"><div class="kicker">الخلاصة والتوصيات</div>${stars(t.rating)}
+    ${prods[0]?.image_path ? `<div class="sum-prod">${pimg(prods[0].image_path, 'contain', '🧪')}</div>` : ''}
+    <h2 style="margin-top:8px">${esc(t.highlight || t.title)}</h2>${t.summary && t.summary !== t.highlight ? `<p>${nl(t.summary)}</p>` : ''}
+    ${t.recommendations?.length ? `<ul class="recs">${t.recommendations.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <div class="row" style="justify-content:center;margin-top:20px">${canEditTrial(t) ? `<a class="btn primary" href="#/edit/${t.id}">تعديل التجربة</a>` : ''}${isEditor() ? `<a class="btn" href="#/edit/${t.id}?tab=eval">+ إضافة تقييم</a>` : ''}<a class="btn" href="#/">كل التجارب</a></div></section>`);
 
   app.innerHTML = `<div class="deck" id="deck" tabindex="-1">
@@ -363,25 +418,27 @@ async function viewTrial(id) {
   };
   document.addEventListener('keydown', onKey); S.cleanup = () => document.removeEventListener('keydown', onKey);
   let sx = null;
-  deck.addEventListener('touchstart', e => { if (!e.target.closest('.compare')) sx = e.touches[0].clientX; }, { passive: true });
+  deck.addEventListener('touchstart', e => { if (!e.target.closest('.compare:not(.hidden)')) sx = e.touches[0].clientX; }, { passive: true });
   deck.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 50) go(cur + (dx > 0 ? 1 : -1)); sx = null; });
-  // photo filters + lightbox
+  // zoom any photo
+  $$('.pair figure, .gallery figure, .prod-pic', deck).forEach(f => f.onclick = () => f.dataset.path && openLightbox(f.dataset.path, f.dataset.cap));
+  // before/after slider per difference
+  $$('.pair-slide', deck).forEach(sl => {
+    const cmp = $('.compare', sl), pr = $('.pair', sl), btn = $('.cmp-toggle', sl);
+    btn.onclick = () => { const on = cmp.classList.toggle('hidden'); pr.classList.toggle('hidden', !on); btn.textContent = on ? '⇆ قارن بالسحب' : '▦ جنب بعض'; };
+    const set = x => { const r = cmp.getBoundingClientRect(); const p = Math.max(0, Math.min(100, (x - r.left) / r.width * 100)); $('.after', cmp).style.clipPath = `inset(0 ${100 - p}% 0 0)`; $('.handle', cmp).style.left = p + '%'; };
+    let drag = false;
+    cmp.addEventListener('pointerdown', e => { drag = true; cmp.setPointerCapture(e.pointerId); set(e.clientX); });
+    cmp.addEventListener('pointermove', e => drag && set(e.clientX));
+    cmp.addEventListener('pointerup', () => drag = false);
+  });
   const ps = $('#phslide');
   if (ps) {
-    const fv = { region: '', stage: '' };
+    const fv = { region: '', kind: '' };
     $$('.ph-filters', ps).forEach(g => $$('button', g).forEach(b => b.onclick = () => {
       $$('button', g).forEach(x => x.classList.toggle('on', x === b)); fv[g.dataset.f] = b.dataset.v;
-      $$('.gallery figure', ps).forEach(f => f.classList.toggle('hidden', (fv.region && f.dataset.region !== fv.region) || (fv.stage && f.dataset.stage !== fv.stage)));
+      $$('.gallery figure', ps).forEach(f => f.classList.toggle('hidden', (fv.region && f.dataset.region !== fv.region) || (fv.kind && f.dataset.kind !== fv.kind)));
     }));
-    $$('.gallery figure', ps).forEach(f => f.onclick = () => openLightbox(f.dataset.path, f.dataset.cap));
-    const cmp = $('#cmp');
-    if (cmp) {
-      const set = x => { const r = cmp.getBoundingClientRect(); const p = Math.max(0, Math.min(100, (x - r.left) / r.width * 100)); $('.after', cmp).style.clipPath = `inset(0 0 0 ${p}%)`; $('.handle', cmp).style.left = p + '%'; };
-      let drag = false;
-      cmp.addEventListener('pointerdown', e => { drag = true; cmp.setPointerCapture(e.pointerId); set(e.clientX); });
-      cmp.addEventListener('pointermove', e => drag && set(e.clientX));
-      cmp.addEventListener('pointerup', () => drag = false);
-    }
   }
   go(0); deck.focus();
 }
@@ -425,6 +482,7 @@ async function viewEdit(id, params) {
       ${field('title', 'عنوان التجربة *', 'text', 'required')}
       <div><label for="f_crop">المحصول</label><select id="f_crop">${sel(cat.crops, t.crop_id)}</select></div>
       <div><label for="f_product">المركب</label><select id="f_product">${sel(cat.products, t.product_id)}</select></div>
+      <div><label for="f_product2">مركب تاني مع نفس المعاملة (اختياري)</label><select id="f_product2">${sel(cat.products, t.product2_id)}</select></div>
       <div><label for="f_stage">المرحلة الفسيولوجية</label><select id="f_stage">${sel(stagesOf(t.crop_id), t.stage_id, '—', stageLbl)}</select></div>
       <div><label for="f_region">المنطقة</label><select id="f_region">${sel(cat.regions, t.region_id)}</select></div>
       ${field('season', 'الموسم')}${field('location', 'المكان بالتفصيل')}${field('farmer', 'المزرعة / المزارع')}${field('area', 'المساحة')}
@@ -437,6 +495,9 @@ async function viewEdit(id, params) {
       ${field('control_desc', 'الكنترول', 'textarea')}${field('summary', 'الخلاصة', 'textarea')}
       ${field('highlight', 'أبرز نتيجة (تظهر كبيرة، مثلاً: +22% عدد أزهار)')}
       <div><label for="f_points">أهم النقاط (كل نقطة في سطر)</label><textarea id="f_points">${esc((t.points || []).join('\n'))}</textarea></div>
+      ${field('results', 'النتيجة بالتفصيل', 'textarea')}
+      <div><label for="f_recs">التوصيات (كل توصية في سطر)</label><textarea id="f_recs">${esc((t.recommendations || []).join('\n'))}</textarea></div>
+      <div><label for="f_conds">ظروف التطبيق (كل سطر: البند: القيمة)</label><textarea id="f_conds" placeholder="نوع التربة: رملية">${esc((Array.isArray(t.conditions) ? t.conditions : []).map(([k, x]) => k + ': ' + x).join('\n'))}</textarea></div>
       ${field('video_url', 'رابط فيديو (اختياري)', 'url', 'dir="ltr"')}
       <div><label>صورة الغلاف</label><div class="row">${t.cover_path ? pimg(t.cover_path, 'thumb') : ''}<input id="f_cover" type="file" accept="image/*" style="flex:1"></div></div>
     </div>
@@ -454,9 +515,10 @@ async function viewEdit(id, params) {
       <div><label for="p_region">المنطقة</label><select id="p_region">${sel(cat.regions, t.region_id)}</select></div>
       <div><label for="p_stage">المرحلة</label><select id="p_stage">${sel(stagesOf(t.crop_id), t.stage_id, '—', stageLbl)}</select></div>
       <div><label for="p_cap">وصف</label><input id="p_cap"></div>
+      <div><label for="p_pair">رقم المقارنة (صورة قبل + صورة بعد بنفس الرقم)</label><input id="p_pair" type="number" min="1"></div>
       <div style="align-self:end"><button class="btn primary" id="p_up" type="button">رفع</button></div>
     </div>
-    <div class="photo-grid" style="margin-top:16px">${photos.map(p => `<div class="photo-item">${pimg(p.path)}<div class="pi-body"><b>${KIND_LABEL[p.kind]}</b> ${p.region_id ? '· ' + esc(byId(cat.regions, p.region_id)?.name) : ''} ${p.stage_id ? '· ' + esc(byId(cat.stages, p.stage_id)?.name) : ''}<div class="muted">${esc(p.caption || '')}</div>
+    <div class="photo-grid" style="margin-top:16px">${photos.map(p => `<div class="photo-item">${pimg(p.path)}<div class="pi-body"><b>${KIND_LABEL[p.kind]}${p.pair ? ' · مقارنة ' + p.pair : ''}</b> ${p.region_id ? '· ' + esc(byId(cat.regions, p.region_id)?.name) : ''} ${p.stage_id ? '· ' + esc(byId(cat.stages, p.stage_id)?.name) : ''}<div class="muted">${esc(p.caption || '')}</div>
       ${isAdmin() || p.created_by === S.session.user.id ? `<button class="btn sm danger" data-delp="${p.id}" data-path="${esc(p.path)}">حذف</button>` : ''}</div></div>`).join('') || '<p class="muted">لسه مفيش صور.</p>'}</div>
   </section>
   <section class="card editor-section" id="evals">
@@ -476,9 +538,11 @@ async function viewEdit(id, params) {
   const mrow = (m = {}) => `<div class="metric-edit" data-id="${m.id || ''}">
     <div><label>القياس</label><input class="m_metric" value="${esc(m.metric)}" placeholder="مثلاً: عدد الأزهار"></div>
     <div><label>الوحدة</label><input class="m_unit" value="${esc(m.unit)}"></div>
-    <div><label>كنترول</label><input class="m_c" type="number" step="any" value="${m.control_value ?? ''}"></div>
+    <div><label>كنترول / قبل</label><input class="m_c" type="number" step="any" value="${m.control_value ?? ''}"></div>
     <div><label>معاملة</label><input class="m_t" type="number" step="any" value="${m.treated_value ?? ''}"></div>
     <div><label>المرحلة</label><select class="m_stage">${sel(stagesOf(t.crop_id), m.stage_id, 'نفس مرحلة التجربة', stageLbl)}</select></div>
+    <div><label>اسم المقارنة</label><input class="m_cl" value="${esc(m.control_label)}" placeholder="الكنترول"></div>
+    <div><label>اسم المعاملة</label><input class="m_tl" value="${esc(m.treated_label)}" placeholder="المعاملة"></div>
     <div><label>الأفضل</label><select class="m_hib"><option value="1">الأعلى</option><option value="0" ${m.higher_is_better === false ? 'selected' : ''}>الأقل</option></select></div>
     <button type="button" class="btn sm danger m_del" aria-label="حذف القياس">✕</button></div>`;
   const mlist = $('#mlist');
@@ -496,7 +560,9 @@ async function viewEdit(id, params) {
       const row = { title: v('title'), crop_id: +v('crop') || null, product_id: +v('product') || null, stage_id: +v('stage') || null, region_id: +v('region') || null,
         season: v('season'), location: v('location'), farmer: v('farmer'), area: v('area'), start_date: v('start_date'), end_date: v('end_date'),
         rating: +v('rating') || null, status: v('status'), objective: v('objective'), treatment: v('treatment'), control_desc: v('control_desc'), summary: v('summary'), highlight: v('highlight'), video_url: v('video_url'),
-        points: ($('#f_points').value || '').split('\n').map(x => x.trim()).filter(Boolean) };
+        points: ($('#f_points').value || '').split('\n').map(x => x.trim()).filter(Boolean), results: v('results'), product2_id: +v('product2') || null,
+        recommendations: ($('#f_recs').value || '').split('\n').map(x => x.trim()).filter(Boolean),
+        conditions: ($('#f_conds').value || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => { const i = x.indexOf(':'); return i > 0 ? [x.slice(0, i).trim(), x.slice(i + 1).trim()] : [x, '']; }) };
       const f = $('#f_cover').files[0];
       if (f) row.cover_path = await uploadImage(f, 'covers');
       let tid = id;
@@ -505,7 +571,7 @@ async function viewEdit(id, params) {
       // metrics: replace set
       const rows = $$('.metric-edit', mlist).map((r, i) => ({ trial_id: tid, metric: $('.m_metric', r).value.trim(), unit: $('.m_unit', r).value.trim() || null,
         control_value: $('.m_c', r).value === '' ? null : +$('.m_c', r).value, treated_value: $('.m_t', r).value === '' ? null : +$('.m_t', r).value,
-        stage_id: +$('.m_stage', r).value || null, higher_is_better: $('.m_hib', r).value === '1', sort: i })).filter(r => r.metric);
+        stage_id: +$('.m_stage', r).value || null, control_label: $('.m_cl', r).value.trim() || null, treated_label: $('.m_tl', r).value.trim() || null, higher_is_better: $('.m_hib', r).value === '1', sort: i })).filter(r => r.metric);
       const del = await sb.from('sc_trial_metrics').delete().eq('trial_id', tid); if (del.error) throw del.error;
       if (rows.length) { const { error } = await sb.from('sc_trial_metrics').insert(rows); if (error) throw error; }
       toast('اتحفظت ✓');
@@ -527,7 +593,7 @@ async function viewEdit(id, params) {
       for (const [i, f] of files.entries()) {
         b.textContent = `جاري الرفع ${i + 1}/${files.length}…`;
         const path = await uploadImage(f, `trials/${id}`);
-        const { error } = await sb.from('sc_trial_photos').insert({ trial_id: id, path, kind: $('#p_kind').value, region_id: +$('#p_region').value || null, stage_id: +$('#p_stage').value || null, caption: $('#p_cap').value.trim() || null, sort: photos.length + i });
+        const { error } = await sb.from('sc_trial_photos').insert({ trial_id: id, path, kind: $('#p_kind').value, region_id: +$('#p_region').value || null, stage_id: +$('#p_stage').value || null, caption: $('#p_cap').value.trim() || null, pair: +$('#p_pair').value || null, sort: photos.length + i });
         if (error) throw error;
       }
       toast('الصور اترفعت ✓'); route();
@@ -559,9 +625,10 @@ const ADMIN = {
 };
 async function viewAdmin(tab = 'trials', params) {
   if (!isAdmin()) { app.innerHTML = '<div class="card">الصفحة دي للأدمن بس.</div>'; return; }
-  const tabs = [['trials', 'التجارب'], ['crops', 'المحاصيل'], ['stages', 'المراحل'], ['products', 'المركبات'], ['regions', 'المناطق'], ['users', 'المستخدمين']];
+  const tabs = [['trials', 'التجارب'], ['crops', 'المحاصيل'], ['stages', 'المراحل'], ['products', 'المركبات'], ['regions', 'المناطق'], ['users', 'المستخدمين'], ['import', 'استيراد']];
   const head = `<h1>لوحة الإدارة</h1><div class="admin-tabs">${tabs.map(([k, l]) => `<a href="#/admin/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</div>`;
   if (tab === 'users') return adminUsers(head);
+  if (tab === 'import') return adminImport(head);
   if (tab === 'trials') {
     const [cat, trials] = await Promise.all([loadCatalog(), loadTrials()]);
     app.innerHTML = head + `<div class="row spread" style="margin-bottom:12px"><span class="muted">${trials.length} تجربة</span><a class="btn primary" href="#/new">+ تجربة جديدة</a></div>
@@ -604,6 +671,57 @@ async function viewAdmin(tab = 'trials', params) {
     const { error } = await sb.from(def.table).delete().eq('id', b.dataset.del); if (error) return fail(error);
     S.cat = null; route();
   });
+}
+async function adminImport(head) {
+  app.innerHTML = head + `<div class="card">
+    <h3>استيراد تجارب من فولدر</h3>
+    <p class="muted">اختار فولدر <b>trials-import</b> اللي فيه ملف manifest.json وفولدر الصور. الاستيراد بيحدّث التجارب الموجودة بنفس الكود من غير ما يكررها، وبيرفع الصور بشكل خاص (مش عامة).</p>
+    <input id="imp_dir" type="file" webkitdirectory directory multiple>
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="imp_go" type="button">ابدأ الاستيراد</button></div>
+    <pre id="imp_log" class="imp-log" aria-live="polite"></pre></div>`;
+  const log = m => { const el = $('#imp_log'); el.textContent += m + '\n'; el.scrollTop = el.scrollHeight; };
+  $('#imp_go').onclick = async () => {
+    const files = [...$('#imp_dir').files]; const mf = files.find(f => /(^|\/)manifest\.json$/.test(f.webkitRelativePath || f.name));
+    if (!mf) return toast('مش لاقي manifest.json في الفولدر');
+    const btn = $('#imp_go'); btn.disabled = true; $('#imp_log').textContent = '';
+    try {
+      const M = JSON.parse(await mf.text());
+      const ok = r => { if (r.error) throw r.error; return r.data; };
+      log('المحاصيل…'); const crops = ok(await sb.from('sc_crops').upsert(M.crops, { onConflict: 'ext_id' }).select('id,ext_id'));
+      log('المركبات…'); const prods = ok(await sb.from('sc_products').upsert(M.products, { onConflict: 'ext_id' }).select('id,ext_id'));
+      const ensure = async (table, items, key) => {
+        const have = ok(await sb.from(table).select('id,name' + (table === 'sc_stages' ? ',crop_id' : '')));
+        const miss = items.filter(x => !have.some(h => h.name === x.name && (table !== 'sc_stages' || h.crop_id == null)));
+        if (miss.length) have.push(...ok(await sb.from(table).insert(miss).select('id,name')));
+        return n => have.find(h => h.name === n)?.id ?? null;
+      };
+      log('المراحل والمناطق…'); const stg = await ensure('sc_stages', M.stages), rgn = await ensure('sc_regions', M.regions);
+      const cid = x => crops.find(c => c.ext_id === x)?.id ?? null, pid = x => prods.find(c => c.ext_id === x)?.id ?? null;
+      const rows = M.trials.map(t => ({ ext_id: t.ext_id, title: t.title, crop_id: cid(t.crop), product_id: pid(t.product), product2_id: pid(t.product2), stage_id: stg(t.stage), region_id: rgn(t.region),
+        season: t.season ?? null, location: t.location ?? null, farmer: t.farmer ?? null, area: t.area ?? null, start_date: t.start_date ?? null, end_date: t.end_date ?? null,
+        objective: t.objective ?? null, treatment: t.treatment ?? null, control_desc: t.control_desc ?? null, summary: t.summary ?? null, highlight: t.highlight ?? null, results: t.results ?? null,
+        points: t.points ?? null, recommendations: t.recommendations ?? null, conditions: t.conditions ?? null, video_url: t.video_url ?? null, status: t.status || 'published', created_at: t.created_at }));
+      log(`التجارب (${rows.length})…`); const tr = ok(await sb.from('sc_trials').upsert(rows, { onConflict: 'ext_id' }).select('id,ext_id'));
+      const tid = x => tr.find(t => t.ext_id === x).id, ids = tr.map(t => t.id);
+      ok(await sb.from('sc_trial_photos').delete().in('trial_id', ids)); ok(await sb.from('sc_trial_metrics').delete().in('trial_id', ids));
+      const ph = M.trials.flatMap(t => t.photos.map(p => ({ trial_id: tid(t.ext_id), path: p.path, kind: p.kind, caption: p.caption, pair: p.pair, sort: p.sort, region_id: rgn(t.region), stage_id: stg(t.stage) })));
+      const me = M.trials.flatMap(t => t.metrics.map(m => ({ ...m, trial_id: tid(t.ext_id) })));
+      log(`الصور (${ph.length}) والقياسات (${me.length})…`);
+      for (let i = 0; i < ph.length; i += 200) ok(await sb.from('sc_trial_photos').insert(ph.slice(i, i + 200)));
+      if (me.length) ok(await sb.from('sc_trial_metrics').insert(me));
+      const up = files.filter(f => f !== mf && /\.(webp|jpe?g|png)$/i.test(f.name));
+      let done = 0, skip = 0, bad = 0;
+      const one = async f => {
+        const path = (f.webkitRelativePath || f.name).split('/').slice(1).join('/');
+        const { error } = await sb.storage.from(CFG.bucket).upload(path, f, { contentType: f.type || 'image/webp' });
+        if (error) { if (/exist|duplicate/i.test(error.message)) skip++; else { bad++; log('✗ ' + path + ': ' + error.message); } } else done++;
+        btn.textContent = `رفع الصور ${done + skip + bad}/${up.length}`;
+      };
+      for (let i = 0; i < up.length; i += 4) await Promise.all(up.slice(i, i + 4).map(one));
+      log(`✓ خلص: ${tr.length} تجربة، ${done} صورة اترفعت${skip ? `، ${skip} كانت موجودة` : ''}${bad ? `، ${bad} فشلت` : ''}.`);
+      S.cat = null; toast('الاستيراد خلص ✓');
+    } catch (e) { log('✗ ' + (e.message || e)); fail(e); } finally { btn.disabled = false; btn.textContent = 'ابدأ الاستيراد'; }
+  };
 }
 async function adminUsers(head) {
   const { data, error } = await sb.from('sc_profiles').select('*').order('created_at', { ascending: false }); if (error) throw error;
