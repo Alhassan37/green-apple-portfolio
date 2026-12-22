@@ -690,25 +690,6 @@ window.PRODUCTS = [
   "chips": []
  },
  {
-  "id": "rezist",
-  "a": "mbfi",
-  "en": "Rezist",
-  "ar": "ريزست",
-  "t": "مناعة نباتية أقوى بالزنك والمنجنيز والنحاس وحمض السالسيليك",
-  "c": [
-   "protect",
-   "micro"
-  ],
-  "img": "assets/products/rezist.webp",
-  "comp": [],
-  "chips": [
-   "زنك مخلّب",
-   "منجنيز",
-   "نحاس",
-   "حمض السالسيليك"
-  ]
- },
- {
   "id": "sbf",
   "a": "mbfi",
   "en": "SBF",
